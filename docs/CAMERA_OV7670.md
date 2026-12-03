@@ -31,8 +31,9 @@ Vivado 패키지 데이터베이스 조회 결과, C6은 `IO_L7P_T1_36` 일반 I
 
 [OmniVision OV7670 데이터시트 v1.01](https://www.olimex.com/Products/Components/Camera/CAMERA-OV7670/resources/OV7670.pdf)
 pp.6~10의 클록 범위·출력 에지·RGB565·SCCB 주소와 레지스터 정의를 사용한다.
-25MHz XCLK는 명시 범위 10~48MHz 안에 있다. CLKRC=1, PLL bypass 설정으로
-센서 클록을 낮춘다. 입력 타이밍은 PCLK 25MHz, falling edge 이후 최대 7ns
+25MHz XCLK는 명시 범위 10~48MHz 안에 있다. PLL을 우회하며 기본 CLKRC=3은
+PCLK 6.25MHz, 비교 설정 CLKRC=1은 12.5MHz다. 입력 타이밍은 PCLK 25MHz,
+falling edge 이후 최대 7ns
 (데이터시트 5ns와 보드 여유 2ns)로 보수적으로 제약했다.
 이 수치는 실물 PCB 지연 측정 결과가 아니므로 실제 촬영 확인이 필요하다.
 
@@ -41,6 +42,18 @@ COM10=00(양의 HREF/VSYNC, blanking 중에도 PCLK), RGB444 해제.
 자동 노출·게인·화이트밸런스를 켜고 300ms 안정화 시간을 둔다.
 센서 ID 두 바이트 76/73과 COM7/COM15 읽기 결과가 맞아야 ready가 된다.
 센서 초기화 실패를 가상 카메라 영상으로 대체하지 않는다.
+
+초기화에 예약 레지스터 `0xB0 = 0x84`를 포함한다. Linux 드라이버의 기본 초기화에도
+같은 값이 있다. [동료의 패치](https://github.com/hyss0116/usagi-fpga-pet/commit/6d793363d38218fa6ec59e575497a0bc1c9b1b65)를
+실물에서 시험한 결과, 기존보다 영상이 크게 개선됐으며 옅은 초록빛이 남았다고 보고됐다.
+통합판의 색 비교에는 조명을 고정하고 무광 회색 표본과 DIP5 컬러바를 사용한다.
+직접 카메라 화면(DIP4만 ON)에서 A를 한 번 누르면 화이트밸런스 게인 설정을 바꾸고
+센서를 재초기화한다. LED6이 켜지면 게인이 선택된 상태이고, LED4가 다시 켜지면
+설정 검증이 완료된 상태다. H로 초기화하면 게인은 기본값인 꺼짐으로 돌아간다.
+같은 화면에서 B를 누른 채 A를 한 번 누르면 두 PCLK 설정을 전환한다. LED7이 켜지면
+6.25MHz, 꺼지면 12.5MHz다. 전환 후 LED4가 켜질 때까지 기다린다. DIP5 컬러바에서도
+같은 조작으로 비교할 수 있다. 느린 설정은 [동료의 두 번째 패치](https://github.com/hyss0116/usagi-fpga-pet/commit/3d384b8ba8dea732b43843165e68d4222541bc67)를
+반영했다. RGB565 상위 바이트 우선 조립을 사용하며 DVP 데이터와 HREF·VSYNC를 FPGA 입력 핀에서 같은 클록으로 샘플한다.
 
 VGA 윈도우와 RGB 색 행렬의 숫자는
 [Linux upstream OV7670 드라이버](https://github.com/torvalds/linux/blob/master/drivers/media/i2c/ov7670.c)의

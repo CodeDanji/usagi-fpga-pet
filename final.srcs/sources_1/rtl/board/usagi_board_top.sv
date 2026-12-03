@@ -30,18 +30,37 @@ module usagi_board_top #(
     wire use_auto=mode_neuron && input_sync[5];
     wire camera_mode=input_sync[6];
     wire diagnostic_mode=camera_mode && !mode_neuron && input_sync[5];
+    wire direct_camera_mode=camera_mode && !mode_neuron && !diagnostic_mode;
     reg [2:0] previous_buttons;
     reg [18:0] command_cooldown;
-    reg diagnostic_command_valid;reg [1:0] diagnostic_command;
+    reg diagnostic_command_valid;
+    reg background_pending,camera_awb_gain,camera_slow_pclk;
+    wire auto_locked,cam_failed,cam_good,cam_ready;
     wire [2:0] button_edges=input_sync[2:0] & ~previous_buttons;
     always @(posedge core_clk) begin
-        if(core_rst) begin previous_buttons<=0;command_cooldown<=0;diagnostic_command_valid<=0;diagnostic_command<=0;end
+        if(core_rst) begin
+            previous_buttons<=0;command_cooldown<=0;diagnostic_command_valid<=0;
+            background_pending<=0;
+            camera_awb_gain<=0;
+            camera_slow_pclk<=1;
+        end
         else begin
             previous_buttons<=input_sync[2:0];diagnostic_command_valid<=0;
             if(command_cooldown!=0) command_cooldown<=command_cooldown-1'b1;
-            else if(diagnostic_mode && |button_edges) begin
-                diagnostic_command<=button_edges[2]?2'd3:(button_edges[1]?2'd2:2'd1);
-                diagnostic_command_valid<=1;command_cooldown<=499999;
+            if(!diagnostic_mode || input_sync[7] || cam_failed) background_pending<=0;
+            else if(background_pending) begin
+                if(auto_locked && cam_good) begin
+                    diagnostic_command_valid<=1;background_pending<=0;
+                end
+            end else if(command_cooldown==0 && button_edges[2]) begin
+                command_cooldown<=499999;
+                background_pending<=1;
+            end
+            if(direct_camera_mode && command_cooldown==0 && button_edges[0] &&
+                (input_sync[1] || (!input_sync[7] && cam_ready))) begin
+                if(input_sync[1]) camera_slow_pclk<=!camera_slow_pclk;
+                else camera_awb_gain<=!camera_awb_gain;
+                command_cooldown<=499999;
             end
         end
     end
@@ -49,7 +68,7 @@ module usagi_board_top #(
     IBUF camera_input(.I(CAM_PCLK),.O(cam_clk_unbuffered));
     BUFG camera_buffer(.I(cam_clk_unbuffered),.O(cam_clk));
     reset_sync camera_reset(cam_clk,reset_all,cam_rst);
-    wire scl_low,sda_low,sda_in,cam_ready,cam_failed;
+    wire scl_low,sda_low,sda_in;
     wire [15:0] cam_id;wire [3:0] cam_error;
     IOBUF camera_sda(.I(1'b0),.T(!sda_low),.O(sda_in),.IO(CAM_SIOD));
     // SIOC is a unidirectional, push-pull clock as on the module schematic.
@@ -59,10 +78,11 @@ module usagi_board_top #(
         .C(core_clk),.CE(1'b1),.D1(1'b1),.D2(1'b0),.R(core_rst),.S(1'b0),.Q(CAM_XCLK));
     ov7670_config #(.QUARTER_CYCLES(CAMERA_QUARTER),.RESET_CYCLES(CAMERA_RESET),
         .SETTLE_CYCLES(CAMERA_SETTLE)) camera_config(
-        .clk(core_clk),.rst(core_rst),.color_bars(input_sync[7]),.sda_in(sda_in),
+        .clk(core_clk),.rst(core_rst),.color_bars(input_sync[7]),.awb_gain_enable(camera_awb_gain),
+        .slow_pclk(camera_slow_pclk),.lock_auto(background_pending),.sda_in(sda_in),
         .scl_low(scl_low),.sda_low(sda_low),.reset_n(CAM_RESET),.ready(cam_ready),
-        .failed(cam_failed),.sensor_id(cam_id),.error_code(cam_error));
-    wire cam_online,cam_card,cam_good;wire [19:0] cam_yellow;wire [15:0] cam_frames;
+        .failed(cam_failed),.auto_locked(auto_locked),.sensor_id(cam_id),.error_code(cam_error));
+    wire cam_online,cam_card;wire [19:0] cam_yellow;wire [15:0] cam_frames;
     wire cam_motion,cam_motion_ready;wire [12:0] cam_motion_count;
     wire [40:0] cam_analysis;
     wire [255:0] cam_shape_mask;
@@ -73,7 +93,7 @@ module usagi_board_top #(
         .data(CAM_D),.href(CAM_HREF),.vsync(CAM_VSYNC),.online(cam_online),
         .card(cam_card),.good(cam_good),.yellow(cam_yellow),.frames(cam_frames),
         .motion(cam_motion),.motion_ready(cam_motion_ready),.motion_count(cam_motion_count),
-        .command_valid(diagnostic_command_valid),.command(diagnostic_command),.analysis(cam_analysis),
+        .command_valid(diagnostic_command_valid),.command(2'd3),.analysis(cam_analysis),
         .shape_mask(cam_shape_mask),
         .pixel_clk(pixel_clk),.pixel_rst(pixel_rst),.frame_tick(frame_tick),.lcd_x(x),.lcd_y(y),
         .preview_pixel(preview_pixel),.preview_inside(preview_inside));
@@ -132,8 +152,8 @@ module usagi_board_top #(
         .de(base_de),.hs(base_hs),.vs(base_vs));
     // Diagnostics above the preview: config green / startup amber / error red.
     // ID and error bits below it are LSB-first, matching the existing counters.
-    wire roi_border=((x==104 || x==263) && y>=140 && y<260) ||
-                    ((y==140 || y==259) && x>=104 && x<264);
+    wire roi_border=((x==124 || x==243) && y>=120 && y<280) ||
+                    ((y==120 || y==279) && x>=124 && x<244);
     reg [23:0] overlay_color,overlay_d,overlay_dd;
     reg overlay_mask,mask_d,mask_dd;
     wire diagnostic_square=((x==120 || x==247) && y>=136 && y<264) ||
@@ -201,9 +221,11 @@ module usagi_board_top #(
     // does not reset it. At 50 MHz LED2 toggles every 0.336 seconds.
     reg [24:0] heartbeat=25'd0;
     always @(posedge reference_clk) heartbeat<=heartbeat+1'b1;
-    // LED8: configured image marker, LED7: raw H, LED6: raw A,
+    // LED8: configured image marker, LED7: slow PCLK in direct camera mode or raw H,
+    // LED6: preview AWB gain or raw A,
     // LED5/4: sensor error/ready, LED3: selected card, LED2: raw clock,
-    // LED1: MMCM lock. None of the three raw diagnostics needs core_clk.
-    assign LED={1'b1,SW_H,SW_A,cam_failed,cam_ready,
+    // LED1: MMCM lock.
+    assign LED={1'b1,(SW_H || (direct_camera_mode && camera_slow_pclk)),
+        (direct_camera_mode?camera_awb_gain:SW_A),cam_failed,cam_ready,
         (camera_mode?cam_card:card_active),heartbeat[24],locked};
 endmodule

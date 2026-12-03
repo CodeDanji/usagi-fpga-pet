@@ -20,13 +20,23 @@ module camera_pipeline #(
     output reg preview_inside
 );
     localparam PW=WIDTH/4,PH=HEIGHT/4,WORDS=PW*PH;
+    localparam PREVIEW_X=184-PH,PREVIEW_Y=200-PW;
     (* ASYNC_REG="TRUE" *) reg [1:0] config_sync;
     always @(posedge pclk) begin
         if(cam_rst) config_sync<=0;else config_sync<={config_sync[0],configured};
     end
     wire capture_rst=cam_rst || !config_sync[1];
     wire fs,pv,bad;wire [15:0] rgb;wire [11:0] x,y;
-    parallel_rgb565_rx receiver(.pclk(pclk),.rst(capture_rst),.data(data),.href(href),.vsync(vsync),
+    // Keep sampling at the input pads so the DVP aperture does not depend on
+    // where the receiver and downstream vision logic are placed in the fabric.
+    (* IOB="TRUE" *) reg [7:0] dvp_data;
+    (* IOB="TRUE" *) reg dvp_href,dvp_vsync;
+    always @(posedge pclk) begin
+        dvp_data<=data;
+        dvp_href<=href;
+        dvp_vsync<=vsync;
+    end
+    parallel_rgb565_rx receiver(.pclk(pclk),.rst(capture_rst),.data(dvp_data),.href(dvp_href),.vsync(dvp_vsync),
         .frame_start(fs),.pixel_valid(pv),.pixel(rgb),.x(x),.y(y),.frame_bad(bad));
     reg [19:0] pixel_count;
     reg geometry_bad;
@@ -129,7 +139,9 @@ module camera_pipeline #(
     reg [19:0] sample_count;
     // Memory ports have no resets; only validity/control has reset.
     wire sample=pv && x<WIDTH && y<HEIGHT && x[1:0]==0 && y[1:0]==0;
-    wire [15:0] write_addr=write_bank*WORDS+(y>>2)*PW+(x>>2);
+    // Rotate the camera raster 90 degrees counterclockwise as it is stored.
+    // Source left becomes screen bottom. The LCD still reads rows in order.
+    wire [15:0] write_addr=write_bank*WORDS+(PW-1-(x>>2))*PH+(y>>2);
     always @(posedge pclk)
         if(!capture_rst && capturing && sample) preview_memory[write_addr]<=rgb;
     always @(posedge pclk) begin
@@ -149,9 +161,10 @@ module camera_pipeline #(
             end else if(capturing && sample) sample_count<=sample_count+1'b1;
         end
     end
-    wire inside_now=lcd_x>=24 && lcd_x<24+PW*2 && lcd_y>=80 && lcd_y<80+PH*2;
-    wire [11:0] px=(lcd_x-24)>>1,py=(lcd_y-80)>>1;
-    wire [15:0] read_addr=inside_now?(read_bank*WORDS+py*PW+px):0;
+    wire inside_now=lcd_x>=PREVIEW_X && lcd_x<PREVIEW_X+PH*2 &&
+        lcd_y>=PREVIEW_Y && lcd_y<PREVIEW_Y+PW*2;
+    wire [11:0] px=(lcd_x-PREVIEW_X)>>1,py=(lcd_y-PREVIEW_Y)>>1;
+    wire [15:0] read_addr=inside_now?(read_bank*WORDS+py*PH+px):0;
     reg [15:0] read_pixel;
     reg inside_d;
     // Two cycles match the Usagi sprite renderer. Geometry overlay is generated

@@ -5,9 +5,9 @@ module vision_diagnostics_display(
     output reg mask,output reg [23:0] rgb
 );
     wire [3:0] color_id=analysis[3:0];wire [6:0] percent=analysis[10:4];
-    wire [2:0] direction=analysis[13:11];wire [1:0] object_id=analysis[15:14],selected=analysis[17:16];
-    wire [2:0] trained=analysis[20:18];wire background_ready=analysis[21],target=analysis[22];
-    wire [8:0] distance=analysis[31:23],area=analysis[40:32];
+    wire [2:0] direction=analysis[13:11];wire [1:0] object_id=analysis[15:14];
+    wire background_ready=analysis[21],target=analysis[22],exiting=analysis[23];
+    wire [3:0] runs=analysis[29:26];wire [10:0] area=analysis[40:30];
     function automatic [79:0] color_name(input [3:0] id);
         case(id)
             4'd0:color_name="UNKNOWN   ";
@@ -89,9 +89,10 @@ module vision_diagnostics_display(
             default:glyph=0;
         endcase
     endfunction
-    function automatic [7:0] digit(input [8:0] value,input integer place);
+    function automatic [7:0] digit(input [10:0] value,input integer place);
         case(place)
-            0:digit=8'd48+value/100;
+            3:digit=8'd48+value/1000;
+            0:digit=8'd48+(value/100)%10;
             1:digit=8'd48+(value/10)%10;
             default:digit=8'd48+value%10;
         endcase
@@ -106,31 +107,19 @@ module vision_diagnostics_display(
         shape_label=shape_name(object_id);move_label=move_name(direction);
         if(!valid) begin shape_label="NO VIDEO  ";move_label="NO VIDEO    ";end
         else if(!background_ready) begin shape_label="NEED BG   ";move_label="NEED BG     ";end
-        else begin
-            if(trained!=7) shape_label="NEED TRAIN";
-            else if(!target) shape_label="NO TARGET ";
-        end
+        else if(!target) shape_label="NO TARGET ";
         line="                                ";
         case(row)
             0:line="VISION TEST  - IMAGE AXES       ";
-            1:line={"COLOR: ",color_name(valid?color_id:4'd0)," ",digit({2'b0,percent},0),digit({2'b0,percent},1),digit({2'b0,percent},2),"%          "};
-            2:line={"MOVE: ",move_label,"              "};
+            1:line={"COLOR: ",color_name(valid?color_id:4'd0)," ",digit({4'b0,percent},0),digit({4'b0,percent},1),digit({4'b0,percent},2),"%          "};
+            2:line={(valid && exiting)?"EXIT: ":"MOVE: ",move_label,"              "};
             3:line={"SHAPE: ",shape_label,"               "};
-            4:line={"DISTANCE: ",digit(distance,0),digit(distance,1),digit(distance,2)," / 256             "};
-            5:line={"TARGET: ",digit(area,0),digit(area,1),digit(area,2)," / 256               "};
-            6:line="TAUGHT: ROCK 0 PAPER 0 SCISSORS 0";
-            7:line={"SELECT: ",shape_name(selected+2'd1),"              "};
-            8:line="A SELECT  B TEACH  C BACKGROUND ";
-            9:line="EMPTY SQUARE THEN C; TEACH R/P/S";
-            10:line="FIXED POSE/SCALE; NO GENERAL AI ";
+            4:line={"FINGER RUNS: ",digit({7'd0,runs},0),digit({7'd0,runs},2),"                 "};
+            5:line={"AREA: ",digit(area,3),digit(area,0),digit(area,1),digit(area,2)," / 1024               "};
+            7:line="EMPTY SQUARE THEN PRESS C       ";
+            8:line="KEEP PALM AND FINGERS IN SQUARE ";
+            9:line="DIP2 SHOWS THE HAND MASK        ";
         endcase
-        // Explicit positions in the 32-character status line.
-        if(row==6) begin
-            line="TAUGHT R:0 P:0 S:0              ";
-            line[255-9*8 -:8]=trained[0]?"1":"0";
-            line[255-13*8 -:8]=trained[1]?"1":"0";
-            line[255-17*8 -:8]=trained[2]?"1":"0";
-        end
         ch=32;bits=0;
         if(col>=0 && col<32) ch=line[255-col*8 -:8];
         bits=glyph(ch);

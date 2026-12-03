@@ -36,7 +36,7 @@ set_property -dict {PACKAGE_PIN C5 IOSTANDARD LVCMOS33} [get_ports CAM_SIOC]
 set_property -dict {PACKAGE_PIN F6 IOSTANDARD LVCMOS33} [get_ports CAM_VSYNC]
 set_property -dict {PACKAGE_PIN A6 IOSTANDARD LVCMOS33} [get_ports CAM_XCLK]
 set_property -dict {DRIVE 8 SLEW SLOW} [get_ports {CAM_XCLK CAM_RESET CAM_PWDN CAM_SIOC CAM_SIOD}]
-# CLKRC=1, DBLV bypass: 12.5 MHz. Use 25 MHz for conservative input checks.
+# CLKRC=3/1 with DBLV bypass: 6.25/12.5 MHz. Check both against 25 MHz.
 # Data/HREF/VSYNC change on the falling PCLK edge (OV7670 DS pp.6-9).
 create_clock -name camera_pclk -period 40.000 [get_ports CAM_PCLK]
 set_input_delay -clock camera_pclk -clock_fall -max 7.000 [get_ports {CAM_D[*] CAM_HREF CAM_VSYNC}]
