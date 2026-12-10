@@ -313,16 +313,30 @@ module tb_final_camera;
         ui_mode=1;tick(0);
         analysis[13:11]=3;tick(0);
         if(!activity || display.reaction_direction!=3) $fatal(1,"Completed swipe did not animate Usagi");
+        x=654;y=267;repeat(4) @(negedge clk);
+        if(display.game_pose!=6 || display.sprite_dd!==24'hf8e6a0)
+            $fatal(1,"Head pat did not display the raised paw");
         repeat(15) tick(0);
         if(!activity || display.reaction_pose) $fatal(1,"First swipe pose changed too early");
         tick(0);
         if(!activity || !display.reaction_pose) $fatal(1,"Swipe pose did not change on LCD frame 16");
+        if(display.game_pose!=7 || display.sprite_dd!==24'h0)
+            $fatal(1,"Head pat did not move the paw toward the temple");
         repeat(111) tick(0);
         if(!activity) $fatal(1,"Swipe animation ended before LCD frame 128");
         tick(0);
         if(activity) $fatal(1,"Swipe animation exceeded 128 LCD frames");
         repeat(5) tick(0);
         if(activity) $fatal(1,"Held swipe direction retriggered the same reaction");
+        analysis[13:11]=0;tick(0);
+        analysis[13:11]=2;tick(0);
+        x=493;y=285;repeat(4) @(negedge clk);
+        if(display.game_pose!=4 || display.sprite_dd!==24'hf8e6a0)
+            $fatal(1,"Wave did not display the outward paw");
+        repeat(16) tick(0);
+        if(display.game_pose!=5 || display.sprite_dd!==24'h0)
+            $fatal(1,"Wave did not swing the paw back in");
+        repeat(112) tick(0);
         analysis[13:11]=0;
         analysis[21]=1;
         for(integer shape=1;shape<=3;shape=shape+1) begin

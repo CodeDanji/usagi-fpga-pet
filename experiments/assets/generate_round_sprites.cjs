@@ -1,4 +1,4 @@
-// Extend the original happy pose with three full, palette-matched sprites.
+// Draw the rock-paper-scissors and swipe poses on the original happy sprite.
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
@@ -53,6 +53,57 @@ const frames = poses.map((pose, i) => {
   }
   return pixels.join("");
 });
+
+function ellipse(x, y, cx, cy, rx, ry, angle = 0) {
+  const dx = x - cx, dy = y - cy;
+  const u = Math.cos(angle) * dx + Math.sin(angle) * dy;
+  const v = -Math.sin(angle) * dx + Math.cos(angle) * dy;
+  return (Math.hypot(u / rx, v / ry) - 1) * Math.min(rx, ry);
+}
+
+// Each arm starts at the shoulder. The forearm goes behind the cheek and
+// the rounded paw folds forward where it meets the edge of the face.
+const swipePoses = [
+  { left: true, arm: [[40, 98, 30, 94, 6.2], [30, 94, 20, 82, 5.2]], paw: [17, 77, 6.2, 8, -0.52] },
+  { left: true, arm: [[40, 98, 31, 92, 6.2], [31, 92, 24, 77, 5.2]], paw: [23, 74, 6.1, 8, 0.08] },
+  { left: false, arm: [[88, 98, 101, 91, 5.8], [101, 91, 110, 76, 4.6], [110, 76, 110, 64, 4.3]], paw: [107, 59, 7.3, 6, 0.48] },
+  { left: false, arm: [[88, 98, 102, 91, 5.8], [102, 91, 112, 77, 4.9], [112, 77, 111, 69, 4.7]], paw: [104, 65, 7.7, 5.7, 0.37] }
+];
+
+for (const { left, arm: segments, paw } of swipePoses) {
+  const pixels = [...happy];
+  const [pawX, pawY] = paw;
+  for (let y = 44; y <= 107; y++) {
+    for (let x = left ? 7 : 81; x <= (left ? 46 : 122); x++) {
+      const offset = y * 128 + x;
+      const head = ellipse(x, y, 64, 68, 45, 31);
+      const body = ellipse(x, y, 64.5, 102, 24.5, 19);
+      const forearm = Math.min(...segments.map(segment => capsule(x, y, ...segment)));
+      const tip = ellipse(x, y, ...paw);
+      const outline = Math.min(forearm, tip);
+
+      // Remove the lowered arm, keeping the original face and rebuilding the
+      // small part of the torso outline that was behind the old shoulder.
+      if (head > 0.2 && y >= 90 && y <= 105 && (left ? x >= 27 && x <= 43 : x >= 86 && x <= 102)) {
+        pixels[offset] = body > 0 ? "0" : body > -1.2 ? "d" : "1";
+      }
+      if (outline > 0) continue;
+      if (head <= -0.45 && tip > 0) continue;
+      if (body <= -1 && y >= 94 && forearm > -2) continue;
+
+      const seam = tip < -1.2 && head < -0.45;
+      const rim = seam ? tip : outline;
+      if (rim > -0.95 || (head < -0.45 && tip > -0.95)) pixels[offset] = head < 0 || body < 0 ? "d" : "6";
+      else if (rim > -2.1 && (y >= pawY + 1 || x >= pawX + 2)) pixels[offset] = "5";
+      else if (tip < -1.8 && y < pawY - 2 && x <= pawX) pixels[offset] = "f";
+      else if (tip < -1.7 && x === pawX - 2 && y >= pawY && y <= pawY + 1) pixels[offset] = "5";
+      else if (tip >= 0 && y > pawY + 6 && (left ? x < 28 : x > 107)) pixels[offset] = "a";
+      else pixels[offset] = "1";
+    }
+  }
+  frames.push(pixels.join(""));
+}
+
 const data = frames.join("");
 const rows = data.match(/.{128}/g).map(row => row.split("").join(" "));
 fs.writeFileSync(path.join(romDir, "usagi_round_128x128.mem"), rows.join("\n") + "\n");

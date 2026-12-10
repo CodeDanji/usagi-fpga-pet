@@ -157,8 +157,12 @@ module usagi_camera_display(
     wire sprite_visible=(ar_subject || game) && local_x<128 && local_y<128;
     wire sprite_opaque;
     wire [23:0] sprite_rgb;
-    usagi_sprite #(.ROUND_SPRITES(1)) art(.clk(clk),.happy(ar_view?art_phase[3]:reacting),
-        .round_shape(game?opponent:2'd0),
+    wire [2:0] game_pose=game && reacting ?
+        (opponent!=0 ? {1'b0,opponent} :
+         reaction_direction==2 ? {2'b10,reaction_pose} :
+         reaction_direction==3 ? {2'b11,reaction_pose} : 3'd0) : 3'd0;
+    usagi_sprite #(.GAME_SPRITES(1)) art(.clk(clk),.happy(ar_view?art_phase[3]:reacting),
+        .game_pose(game_pose),
         .x(local_x[6:0]),.y(local_y[6:0]),.opaque(sprite_opaque),.rgb(sprite_rgb));
 
     wire panel_on;
@@ -174,32 +178,6 @@ module usagi_camera_display(
     wire [7:0] mask_index={mask_y[6:3],mask_x[6:3]};
     wire shadow=ar_subject && x>=anchor_x-46 && x<=anchor_x+46 &&
         y>=anchor_y && y<anchor_y+4;
-    // The two swipe animations use a moving paw over the normal sprite.
-    wire wave=game && reacting && opponent==0 && reaction_direction==2;
-    wire pat=game && reacting && opponent==0 && reaction_direction==3;
-    wire paw=wave || pat;
-    wire [1:0] paw_shape=wave?2'd2:2'd1;
-    wire [11:0] paw_x=wave?(reaction_pose?12'd4:12'd12):12'd46;
-    wire [11:0] paw_y=wave?(reaction_pose?12'd17:12'd31):(reaction_pose?12'd1:12'd11);
-    wire [11:0] icon_x=local_x-paw_x,icon_y=local_y-paw_y;
-    reg hand_icon;
-    always @* begin
-        hand_icon=0;
-        case(paw_shape)
-            1:hand_icon=(icon_x>=12 && icon_x<52 && icon_y>=20 && icon_y<48) ||
-                (icon_x>=20 && icon_x<48 && icon_y>=44 && icon_y<60);
-            2:hand_icon=(icon_x>=16 && icon_x<49 && icon_y>=28 && icon_y<56) ||
-                (icon_x>=8 && icon_x<20 && icon_y>=34 && icon_y<44) ||
-                (icon_x>=17 && icon_x<23 && icon_y>=18 && icon_y<34) ||
-                (icon_x>=26 && icon_x<32 && icon_y>=8 && icon_y<34) ||
-                (icon_x>=35 && icon_x<41 && icon_y>=11 && icon_y<34) ||
-                (icon_x>=44 && icon_x<50 && icon_y>=21 && icon_y<34);
-            default:begin end
-        endcase
-    end
-    wire paw_pixel=paw && (hand_icon ||
-        (wave && local_x>=36 && local_x<50 && local_y>=65 && local_y<101) ||
-        (pat && local_x>=83 && local_x<96 && local_y>=30 && local_y<91));
     reg [23:0] background;
     reg overlay;
     always @* begin
@@ -244,20 +222,17 @@ module usagi_camera_display(
     wire [23:0] filtered=visible_odd?filtered_odd:filtered_even;
     reg [23:0] bg_d,bg_dd,sprite_dd;
     reg cover_d,cover_dd,sprite_d,opaque_dd,shadow_d,shadow_dd;
-    reg paw_d,paw_dd;
     reg de_d,de_dd,hs_d,hs_dd,vs_d,vs_dd;
     always @(posedge clk) begin
         bg_d<=background;bg_dd<=bg_d;cover_d<=overlay;cover_dd<=cover_d;
         sprite_d<=sprite_visible;opaque_dd<=sprite_d && sprite_opaque;sprite_dd<=sprite_rgb;
         shadow_d<=shadow;shadow_dd<=shadow_d;
-        paw_d<=paw_pixel;paw_dd<=paw_d;
         if(capture_now && frame_tick) begin
             photo_anchor_x<=live_anchor_x;photo_anchor_y<=live_anchor_y;photo_phase<=phase;
         end
         de_d<=de_in;de_dd<=de_d;hs_d<=hs_in;hs_dd<=hs_d;vs_d<=vs_in;vs_dd<=vs_d;
         de<=de_dd;hs<=hs_dd;vs<=vs_dd;
         if(!de_dd) rgb<=0;
-        else if(paw_dd) rgb<=24'hf3d88f;
         else if(opaque_dd) rgb<=sprite_dd;
         else if(cover_dd || (!viewing_photo && (!video_inside || !live))) rgb<=bg_dd;
         else if(shadow_dd) rgb<={1'b0,filtered[23:17],1'b0,filtered[15:9],1'b0,filtered[7:1]};

@@ -14,7 +14,7 @@ module usagi_display #(
     wire [6:0] sx=(x-SPRITE_X)/SCALE,sy=(y-SPRITE_Y)/SCALE;
     wire sprite_opaque;
     wire [23:0] palette;
-    usagi_sprite #(.SPRITE_FILE(SPRITE_FILE)) art(.clk(clk),.happy(happy),.round_shape(2'd0),
+    usagi_sprite #(.SPRITE_FILE(SPRITE_FILE)) art(.clk(clk),.happy(happy),.game_pose(3'd0),
         .x(sx),.y(sy),.opaque(sprite_opaque),.rgb(palette));
     reg sprite_d,de_d,hs_d,vs_d;
     reg [23:0] bg_d;
@@ -52,11 +52,11 @@ endmodule
 
 module usagi_sprite #(
     parameter SPRITE_FILE="usagi_128x128.mem",
-    parameter bit ROUND_SPRITES=0
+    parameter bit GAME_SPRITES=0
 )(
     input wire clk,happy,
     input wire [6:0] x,y,
-    input wire [1:0] round_shape,
+    input wire [2:0] game_pose,
     output wire opaque,
     output reg [23:0] rgb
 );
@@ -66,16 +66,16 @@ module usagi_sprite #(
     wire [3:0] index;
     initial $readmemh(SPRITE_FILE,sprite);
     always @(posedge clk) base_index<=sprite[{happy,y,x}];
-    generate if(ROUND_SPRITES) begin: round_art
-        // The full-body frames include the arm and its join at the shoulder.
-        (* rom_style="block" *) reg [3:0] poses[0:49151];
+    generate if(GAME_SPRITES) begin: game_art
+        // Rock, paper, scissors, two wave frames and two head-pat frames.
+        (* rom_style="block" *) reg [3:0] poses[0:114687];
         reg [3:0] pose_index;
         reg use_pose;
-        wire [1:0] frame=round_shape==0?2'd0:round_shape-1'b1;
+        wire [2:0] frame=game_pose==0?3'd0:game_pose-1'b1;
         initial $readmemh("usagi_round_128x128.mem",poses);
         always @(posedge clk) begin
             pose_index<=poses[{frame,y,x}];
-            use_pose<=round_shape!=0;
+            use_pose<=game_pose!=0;
         end
         assign index=use_pose?pose_index:base_index;
     end else begin: base_art
