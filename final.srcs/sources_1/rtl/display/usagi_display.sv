@@ -9,20 +9,16 @@ module usagi_display #(
     input wire [15:0] frame_number,
     output reg [7:0] r,g,b, output reg de,hs,vs
 );
-    // Two 128x128 4-bit frames: curious and happy. 16 KiB synchronous ROM.
-    (* rom_style="block" *) reg [3:0] sprite[0:32767];
-    initial $readmemh(SPRITE_FILE,sprite);
     wire inside_sprite=x>=SPRITE_X && x<SPRITE_X+128*SCALE &&
                        y>=SPRITE_Y && y<SPRITE_Y+128*SCALE;
     wire [6:0] sx=(x-SPRITE_X)/SCALE,sy=(y-SPRITE_Y)/SCALE;
-    wire [14:0] addr={happy,sy,sx};
-    reg [3:0] index;
-    // ROM data itself needs no reset. Keep the BRAM read port running; reset
-    // only downstream valid/control registers, avoiding async reset on BRAM.
-    always @(posedge clk) index<=sprite[addr];
+    wire sprite_opaque;
+    wire [23:0] palette;
+    usagi_sprite #(.SPRITE_FILE(SPRITE_FILE)) art(.clk(clk),.happy(happy),.round_shape(2'd0),
+        .x(sx),.y(sy),.opaque(sprite_opaque),.rgb(palette));
     reg sprite_d,de_d,hs_d,vs_d;
     reg [23:0] bg_d;
-    reg [23:0] bg,palette;
+    reg [23:0] bg;
     integer bit_index;
     always @* begin
         bg=24'h182334;
@@ -40,24 +36,6 @@ module usagi_display #(
         bit_index=(x-80)/24;
         if(y>=408 && y<424 && x>=80 && x<464)
             bg=frame_number[bit_index]?24'h76baff:24'h344359;
-        case(index)
-            1:palette=24'hf8e6a0;
-            2:palette=24'h302c27;
-            3:palette=24'hf2a6ac;
-            4:palette=24'hfff7d5;
-            5:palette=24'he5c978;
-            6:palette=24'hb59d66;
-            7:palette=24'hf2acb0;
-            8:palette=24'he99aa5;
-            9:palette=24'hfffff7;
-            10:palette=24'hf3d88f;
-            11:palette=24'he0a8a0;
-            12:palette=24'h6e5f45;
-            13:palette=24'hd0be86;
-            14:palette=24'hf9ccbc;
-            15:palette=24'hfceeb7;
-            default:palette=bg_d;
-        endcase
     end
     always @(posedge clk) begin
         if(rst) begin
@@ -66,8 +44,62 @@ module usagi_display #(
         end else begin
             sprite_d<=inside_sprite;
             bg_d<=bg;de_d<=de_in;hs_d<=hs_in;vs_d<=vs_in;
-            {r,g,b}<=de_d?((sprite_d && index!=0)?palette:bg_d):24'h0;
+            {r,g,b}<=de_d?((sprite_d && sprite_opaque)?palette:bg_d):24'h0;
             de<=de_d;hs<=hs_d;vs<=vs_d;
         end
+    end
+endmodule
+
+module usagi_sprite #(
+    parameter SPRITE_FILE="usagi_128x128.mem",
+    parameter bit ROUND_SPRITES=0
+)(
+    input wire clk,happy,
+    input wire [6:0] x,y,
+    input wire [1:0] round_shape,
+    output wire opaque,
+    output reg [23:0] rgb
+);
+    // Two transparent 128x128 frames, with a synchronous BRAM read.
+    (* rom_style="block" *) reg [3:0] sprite[0:32767];
+    reg [3:0] base_index;
+    wire [3:0] index;
+    initial $readmemh(SPRITE_FILE,sprite);
+    always @(posedge clk) base_index<=sprite[{happy,y,x}];
+    generate if(ROUND_SPRITES) begin: round_art
+        // The full-body frames include the arm and its join at the shoulder.
+        (* rom_style="block" *) reg [3:0] poses[0:49151];
+        reg [3:0] pose_index;
+        reg use_pose;
+        wire [1:0] frame=round_shape==0?2'd0:round_shape-1'b1;
+        initial $readmemh("usagi_round_128x128.mem",poses);
+        always @(posedge clk) begin
+            pose_index<=poses[{frame,y,x}];
+            use_pose<=round_shape!=0;
+        end
+        assign index=use_pose?pose_index:base_index;
+    end else begin: base_art
+        assign index=base_index;
+    end endgenerate
+    assign opaque=index!=0;
+    always @* begin
+        case(index)
+            1:rgb=24'hf8e6a0;
+            2:rgb=24'h302c27;
+            3:rgb=24'hf2a6ac;
+            4:rgb=24'hfff7d5;
+            5:rgb=24'he5c978;
+            6:rgb=24'hb59d66;
+            7:rgb=24'hf2acb0;
+            8:rgb=24'he99aa5;
+            9:rgb=24'hfffff7;
+            10:rgb=24'hf3d88f;
+            11:rgb=24'he0a8a0;
+            12:rgb=24'h6e5f45;
+            13:rgb=24'hd0be86;
+            14:rgb=24'hf9ccbc;
+            15:rgb=24'hfceeb7;
+            default:rgb=0;
+        endcase
     end
 endmodule

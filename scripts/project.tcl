@@ -23,7 +23,7 @@ if {$action eq "simulate"} {
         }
         read_xdc [file join $root final.srcs constrs_1 new hanback_lcd_pet.xdc]
         cd [file join $root final.srcs sources_1 rom]
-        synth_design -top usagi_board_top -part xc7s75fgga484-1
+        synth_design -top usagi_board_top -part xc7s75fgga484-1 -generic FINAL_MODES=0
         write_checkpoint -force [file join $root board results board_synth.dcp]
     }
     opt_design

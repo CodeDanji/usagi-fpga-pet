@@ -1,7 +1,9 @@
 // Provisional sensor contract: 8-bit DVP, RGB565 MSB byte first,
 // active-high HREF, active-high VSYNC blanking, sample on PCLK rising edge.
-// Not a sensor initializer. A real sensor must be configured to this contract.
-module parallel_rgb565_rx(
+// SWAP_BYTES supports a sensor that sends the low byte first.
+module parallel_rgb565_rx #(
+    parameter bit SWAP_BYTES=0
+)(
     input wire pclk, rst, input wire [7:0] data,
     input wire href, vsync,
     output reg frame_start, pixel_valid,
@@ -27,7 +29,7 @@ module parallel_rgb565_rx(
             end else if(href) begin
                 if(!half_byte) begin first_byte<=data; half_byte<=1; end
                 else begin
-                    pixel<={first_byte,data}; x<=col; y<=row;
+                    pixel<=SWAP_BYTES ? {data,first_byte} : {first_byte,data}; x<=col; y<=row;
                     pixel_valid<=1; half_byte<=0;
                     if(col==4095) frame_bad<=1;
                     else col<=col+1'b1;

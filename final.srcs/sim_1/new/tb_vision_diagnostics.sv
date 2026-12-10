@@ -43,6 +43,9 @@ module tb_vision_diagnostics;
                         3,4,5:foreground=(cx>=0 && cx<(mode==3?14:8) && cy>=7 && cy<15) ||
                             (cx>=0 && cx<(mode==3?14:mode==4?5:8) && cx%3<2 && cy>=0 && cy<7);
                         7:foreground=cy>=0 && cy<10 && ((cx>=0 && cx<10)||(cx>=15 && cx<25));
+                        8:foreground=(cx>=0 && cx<8 && cy>=7 && cy<15) ||
+                            (cx>=0 && cx<5 && cx%3<2 && cy>=0 && cy<7) ||
+                            (cx>=2 && cx<5 && cy>=15);
                     endcase
                 end
                 pixel=mode==0?color:(mode==1?(col[2]?16'hf800:16'h001f):
@@ -83,17 +86,20 @@ module tb_vision_diagnostics;
         if(report[3:0]!=2 || report[10:4]!=100) $fatal(1,"Foreground color was overwhelmed by background");
         if(shape_mask[3*16+3]!==1 || shape_mask[0]!==0) $fatal(1,"Silhouette publication failed");
         expect_shape(3,2,6,6);
-        if(report[13:11]!=1) $fatal(1,"Opening the hand in place was accepted as translation");
+        if(report[13:11]!=0) $fatal(1,"Opening the hand in place was accepted as translation");
         expect_shape(4,3,12,6);expect_shape(5,0,12,6);
+        expect_shape(8,3,12,14);
+        expect_shape(4,0,12,20);
         expect_shape(4,0,0,6);
         expect_shape(7,0,2,6);if(report[22]) $fatal(1,"Two equal targets accepted");
         frame(0,0,0,0);if(report[15:14]!=0 || report[22]) $fatal(1,"Empty scene accepted");
         frame(2,0,4,4);frame(2,0,7,4);if(report[13:11]!=3) $fatal(1,"Right not detected");
         frame(2,0,4,4);if(report[13:11]!=2) $fatal(1,"Left not detected");
-        frame(2,0,4,7);if(report[13:11]!=5) $fatal(1,"Down not detected");
-        frame(2,0,4,4);if(report[13:11]!=4) $fatal(1,"Up not detected");
-        frame(2,0,7,7);if(report[13:11]!=6) $fatal(1,"Diagonal not detected");
-        repeat(5) frame(2,0,7,7);if(report[13:11]!=1) $fatal(1,"Still state not restored");
+        frame(2,0,4,7);if(report[13:11]!=0) $fatal(1,"Down was reported as horizontal motion");
+        frame(2,0,4,4);if(report[13:11]!=0) $fatal(1,"Up was reported as horizontal motion");
+        frame(2,0,7,7);if(report[13:11]!=0) $fatal(1,"Diagonal was reported as horizontal motion");
+        frame(2,0,10,7);if(report[13:11]!=3) $fatal(1,"Right after diagonal not detected");
+        repeat(5) frame(2,0,10,7);if(report[13:11]!=0) $fatal(1,"Motion did not clear while stationary");
         frame(0,0,0,0);if(report[23] || report[13:11]!=0) $fatal(1,"Center disappearance became an exit");
         frame(2,0,19,8);frame(2,0,22,8);
         frame(0,0,0,0);if(!report[23] || report[13:11]!=3) $fatal(1,"Right edge exit was lost");

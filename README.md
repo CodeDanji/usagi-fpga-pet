@@ -1,10 +1,13 @@
-# 우사기 FPGA 보드 시험 프로젝트
+# 우사기 FPGA 카메라 프로젝트
 
-**먼저 [인수인계서](docs/HANDOFF.md)를 읽는다. 실물 주클록 핀은 B6다. G2로 되돌리지 않는다.**
+**[최종 카메라 BIT](board/final_camera/usagi_final_camera.bit)** · **[보드 조작 안내](docs/HANDOFF.md#최종-카메라판-조작)** · **[HTML 시뮬레이터](docs/usagi-fpga-simulator.html)**
 
-색 검출 무반응 및 움직임을 확인하는 새 진단 기능은
-[색·방향·가위바위보 인식 시험](docs/VISION_LAB.md)을 따른다.
-새 RTL로 생성한 BIT가 필요하며 기존 다운로드 이미지에는 자동 반영되지 않는다.
+실물 주클록은 B6, CLOCK SELECT F / 50 MHz다.
+
+최종판은 카메라 디버그, 움직임 반응·가위바위보, AR 춤·필터 사진을 제공한다.
+아래는 이전 색 카드·뉴런 학습 시험판의 기록이다.
+
+## 이전 시험판 기록
 
 **열 프로젝트: `final.xpr` / Design Sources top: `usagi_board_top`.**
 RTL, ROM, XDC와 테스트벤치를 Vivado 표준 `final.srcs` 아래에 배치하고 실제 프로젝트에 등록했다.
@@ -46,8 +49,7 @@ source {C:/Users/sodas/.Xilinx/final/scripts/register_project.tcl}
 3. DIP1~5를 모두 OFF로 두고 JTAG를 연결한다.
 4. Vivado Hardware Manager에서 Open Target / Auto Connect 후 FPGA의 Program Device를 누르고
    `final.runs/impl_1/usagi_board_top.bit`를 선택한다.
-   `scripts/program_board.tcl`은 이전 `board/` BIT를 선택하므로,
-   해당 파일을 B6로 새로 생성하기 전에는 그대로 실행하지 않는다.
+   이전 시험판은 Hardware Manager에서 파일을 직접 지정한다.
 
 5. **H 버튼**을 눌렀다 놓아 초기화한다. LED1(아래 표의 LED[0])은 클록 lock,
    LED2는 느린 점멸이며 우사기가 LCD에 표시되어야 한다.

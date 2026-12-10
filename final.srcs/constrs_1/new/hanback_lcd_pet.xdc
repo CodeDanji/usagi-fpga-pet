@@ -12,6 +12,9 @@ set_property CLOCK_DEDICATED_ROUTE FALSE [get_nets -hier -filter {NAME =~ *clock
 set_property -dict {PACKAGE_PIN Y6 IOSTANDARD LVCMOS33} [get_ports SW_A]
 set_property -dict {PACKAGE_PIN V7 IOSTANDARD LVCMOS33} [get_ports SW_B]
 set_property -dict {PACKAGE_PIN AB6 IOSTANDARD LVCMOS33} [get_ports SW_C]
+set_property -dict {PACKAGE_PIN Y7 IOSTANDARD LVCMOS33} [get_ports SW_D]
+set_property -dict {PACKAGE_PIN W7 IOSTANDARD LVCMOS33} [get_ports SW_E]
+set_property -dict {PACKAGE_PIN AB7 IOSTANDARD LVCMOS33} [get_ports SW_F]
 set_property -dict {PACKAGE_PIN W8 IOSTANDARD LVCMOS33} [get_ports SW_H]
 set_property -dict {PACKAGE_PIN AB3 IOSTANDARD LVCMOS33} [get_ports {DIPSW[0]}]
 set_property -dict {PACKAGE_PIN AB4 IOSTANDARD LVCMOS33} [get_ports {DIPSW[1]}]
@@ -94,26 +97,27 @@ set_output_delay -clock lcd_forward -clock_fall -max 8.000 $lcd_data
 set_output_delay -clock lcd_forward -clock_fall -min -8.000 $lcd_data
 
 # Asynchronous physical controls: only first metastability stage is excepted.
-set_false_path -from [get_ports {SW_A SW_B SW_C DIPSW[*]}] \
-    -to [get_pins -hier -regexp {.*input_meta_reg\[[0-7]\]/D}]
+set_false_path -from [get_ports {SW_A SW_B SW_C SW_D SW_E SW_F DIPSW[*]}] \
+    -to [get_pins -hier -regexp {.*input_meta_reg\[[0-9]+\]/D}]
 set_false_path -from [get_ports SW_H]
 set_false_path -to [get_ports {LED[*] TLCD_DISP}]
 
 # Bundled-data mailbox: hold payload until acknowledgement; constrain transfer.
-set_false_path -to [get_pins -hier -regexp {.*ui_mailbox/(req_sync|ack_sync)_reg\[0\]/D}]
+set_false_path -to [get_pins -hier -regexp {.*(ui_mailbox|button_mailbox|command_mailbox)/(req_sync|ack_sync)_reg\[0\]/D}]
 set_max_delay -datapath_only 25.0 \
-    -from [get_cells -hier -filter {NAME =~ *ui_mailbox/held_reg*}] \
-    -to [get_cells -hier -filter {NAME =~ *ui_mailbox/dst_data_reg*}]
+    -from [get_cells -hier -filter {NAME =~ *ui_mailbox/held_reg* || NAME =~ *button_mailbox/held_reg*}] \
+    -to [get_cells -hier -filter {NAME =~ *ui_mailbox/dst_data_reg* || NAME =~ *button_mailbox/dst_data_reg*}]
 
 # Additional CDC: sensor readiness, camera report and preview ownership handshake.
-set_false_path -to [get_pins -hier -regexp {.*camera/config_sync_reg\[0\]/D}]
+set_false_path -to [get_pins -hier -regexp {.*camera/(config_sync|pixel_config)_reg\[0\]/D}]
 set_false_path -to [get_pins -hier -regexp {.*camera/camera_mailbox/(req_sync|ack_sync)_reg\[0\]/D}]
 set_max_delay -datapath_only 25.0 \
     -from [get_cells -hier -filter {NAME =~ *camera/camera_mailbox/held_reg*}] \
     -to [get_cells -hier -filter {NAME =~ *camera/camera_mailbox/dst_data_reg*}]
 set_false_path -to [get_pins -hier -regexp {.*camera/preview_(ack|req)_sync_reg\[0\]/D}]
-set_max_delay -datapath_only 25.0 -from [get_cells -hier -filter {NAME =~ *camera/published_bank_reg}] \
-    -to [get_cells -hier -filter {NAME =~ *camera/read_bank_reg}]
+set_max_delay -datapath_only 25.0 \
+    -from [get_cells -hier -filter {NAME =~ *camera/published_bank_reg || NAME =~ *camera/published_surface_reg* || NAME =~ *camera/published_anchor_reg*}] \
+    -to [get_cells -hier -filter {NAME =~ *camera/read_bank_reg || NAME =~ *camera/preview_surface_reg* || NAME =~ *camera/preview_anchor_reg*}]
 
 # Volatile JTAG configuration only. No configuration flash operation here.
 set_property CFGBVS VCCO [current_design]

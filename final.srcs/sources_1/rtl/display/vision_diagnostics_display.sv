@@ -1,7 +1,11 @@
 // Synthesizable 5x7 text panel. Coordinates are delayed by the caller.
-module vision_diagnostics_display(
+module vision_diagnostics_display #(parameter bit FINAL_MODES=0)(
     input wire [11:0] x,y,input wire enabled,valid,
     input wire [40:0] analysis,
+    input wire [1:0] mode,player,opponent,
+    input wire [2:0] photo_filter,
+    input wire surface_found,game_bg,
+    input wire [2:0] reaction_direction,
     output reg mask,output reg [23:0] rgb
 );
     wire [3:0] color_id=analysis[3:0];wire [6:0] percent=analysis[10:4];
@@ -34,14 +38,9 @@ module vision_diagnostics_display(
     endfunction
     function automatic [95:0] move_name(input [2:0] id);
         case(id)
-            3'd0:move_name="NO TARGET   ";
-            3'd1:move_name="STILL       ";
             3'd2:move_name="LEFT        ";
             3'd3:move_name="RIGHT       ";
-            3'd4:move_name="UP          ";
-            3'd5:move_name="DOWN        ";
-            3'd6:move_name="DIAGONAL    ";
-            3'd7:move_name="UNSTABLE    ";
+            default:move_name="            ";
         endcase
     endfunction
     function automatic [34:0] glyph(input [7:0] ch);
@@ -102,11 +101,36 @@ module vision_diagnostics_display(
     reg [95:0] move_label;
     reg [7:0] ch;reg [34:0] bits;
     integer row,col,fx,fy;
+    wire ar_view=FINAL_MODES && mode==2;
+    wire game=FINAL_MODES && mode==1;
+    wire [11:0] text_x=x-(ar_view?12'd316:12'd392);
+    wire [7:0] text_y=y-72;
+    reg [255:0] swipe_label;
     always @* begin
-        row=(y-72)/24;col=(x-392)/12;fx=((x-392)%12)/2;fy=((y-72)%24)/2;
+        case(analysis[18:16])
+            1:swipe_label="SWIPE READY                     ";
+            2:swipe_label="SWIPE ENTERED                   ";
+            3:swipe_label="SWIPE CENTER                    ";
+            4:swipe_label="SWIPE OPPOSITE EDGE             ";
+            5:swipe_label="SWIPE CHECKING EXIT             ";
+            default:begin
+                case(analysis[2:0])
+                    1:swipe_label="SWIPE WAIT FOR BG OR VIDEO      ";
+                    2:swipe_label="SWIPE START AT EDGE             ";
+                    3:swipe_label="SWIPE LOST HAND                 ";
+                    4:swipe_label="SWIPE REVERSED                  ";
+                    5:swipe_label="SWIPE TOO STEEP                 ";
+                    6:swipe_label="SWIPE TIMEOUT                   ";
+                    7:swipe_label="SWIPE EXIT LOST                 ";
+                    default:swipe_label="SWIPE WAITING FOR EMPTY         ";
+                endcase
+            end
+        endcase
+        row=text_y/24;col=text_x/12;fx=(text_x%12)/2;fy=(text_y%24)/2;
         shape_label=shape_name(object_id);move_label=move_name(direction);
         if(!valid) begin shape_label="NO VIDEO  ";move_label="NO VIDEO    ";end
         else if(!background_ready) begin shape_label="NEED BG   ";move_label="NEED BG     ";end
+        else if(!target && !exiting) move_label="NO TARGET   ";
         else if(!target) shape_label="NO TARGET ";
         line="                                ";
         case(row)
@@ -120,12 +144,61 @@ module vision_diagnostics_display(
             8:line="KEEP PALM AND FINGERS IN SQUARE ";
             9:line="DIP2 SHOWS THE HAND MASK        ";
         endcase
+        if(FINAL_MODES) begin
+            if(ar_view) begin
+                case(row)
+                    0:line="AR DANCE                        ";
+                    1:begin
+                        case(photo_filter)
+                            1:line="PHOTO WARM                      ";
+                            2:line="PHOTO COOL                      ";
+                            3:line="PHOTO MONO                      ";
+                            4:line="GREEN FIX                       ";
+                            5:line="PHOTO ORIGINAL                  ";
+                            default:line=surface_found?"SURFACE LOCK                    ":
+                                (!valid?"NO VIDEO                        ":
+                                (!game_bg?"F FOR BG                        ":"FINDING PLACE                   "));
+                        endcase
+                    end
+                    3:line="A WARM                          ";
+                    4:line="B COOL                          ";
+                    5:line="C MONO                          ";
+                    6:line="D GREEN                         ";
+                    7:line="E ORIGINAL                      ";
+                    8:line=photo_filter!=0?"REPEAT CLOSE                    ":"F EMPTY BG                      ";
+                    default:line="                                ";
+                endcase
+            end else if(game) begin
+                case(row)
+                    0:line="ROCK PAPER SCISSORS             ";
+                    1:line=player!=0?{"YOU: ",shape_name(player),"                 "}:
+                        (!valid?"WAIT FOR CAMERA                 ":
+                        (!game_bg?"EMPTY SQUARE THEN PRESS C       ":"WRIST AT BOTTOM FOR HAND SIGN  "));
+                    2:line=opponent!=0?{"USAGI: ",shape_name(opponent),"               "}:
+                        (game_bg?swipe_label:"                                ");
+                    3:line=opponent!=0?"USAGI WINS / REMOVE HAND        ":
+                        (reaction_direction==2?"USAGI WAVES                     ":
+                        (reaction_direction==3?"USAGI PATS ITS HEAD             ":"                                "));
+                    default:line="                                ";
+                endcase
+            end else begin
+                case(row)
+                    0:line="CAMERA DEBUG                    ";
+                    1:line="DIP5 SENSOR COLOR BARS          ";
+                    6:line="A AWB GAIN / B-A PCLK           ";
+                    8:line=analysis[24]?"WRIST LOCKED / FINGERS UP      ":"PUT WRIST AT BOTTOM EDGE       ";
+                    10:line=swipe_label;
+                    default:begin end
+                endcase
+            end
+        end
         ch=32;bits=0;
         if(col>=0 && col<32) ch=line[255-col*8 -:8];
         bits=glyph(ch);
-        mask=enabled && x>=376 && x<792 && y>=64 && y<344;
+        mask=enabled && x>=(ar_view?312:376) && x<(ar_view?490:792) &&
+            y>=64 && y<(game?176:344);
         rgb=24'h142032;
-        if(mask && x>=392 && x<776 && fy<7 && fx<5 && row>=0 && row<=10)
+        if(mask && text_x<(ar_view?168:384) && fy<7 && fx<5 && row<=10)
             if(bits[34-fy*5-fx]) rgb=row==0?24'hffda30:24'he8f0ff;
     end
 endmodule

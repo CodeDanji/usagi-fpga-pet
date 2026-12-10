@@ -2,7 +2,7 @@
 module tb_board;
     reg MAIN_CLOCK1=0;
     always #10 MAIN_CLOCK1=~MAIN_CLOCK1;
-    reg SW_A=0,SW_B=0,SW_C=0,SW_H=1;
+    reg SW_A=0,SW_B=0,SW_C=0,SW_D=0,SW_E=0,SW_F=0,SW_H=1;
     reg [4:0] DIPSW=0;
     reg [7:0] CAM_D=0;
     reg CAM_PCLK=0,CAM_HREF=0,CAM_VSYNC=0;
@@ -11,7 +11,7 @@ module tb_board;
     wire CAM_SIOC,CAM_XCLK,CAM_RESET,CAM_PWDN;
     wire [7:0] LED,TLCD_R,TLCD_G,TLCD_B;
     wire TLCD_DCLK,TLCD_DEN,TLCD_DISP,TLCD_HSYNC,TLCD_VSYNC;
-    usagi_board_top #(.TICK_CYCLES(2)) dut(.*);
+    usagi_board_top #(.TICK_CYCLES(2),.FINAL_MODES(0)) dut(.*);
     integer baseline;
     task steps(input integer n);
         integer i;

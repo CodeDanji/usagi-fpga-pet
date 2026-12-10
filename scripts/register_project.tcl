@@ -27,7 +27,7 @@ set_property target_language Verilog [current_project]
 set_property simulator_language Mixed [current_project]
 set xdc [file join $root final.srcs constrs_1 new hanback_lcd_pet.xdc]
 if {[llength [get_files -quiet $xdc]]==0} {add_files -norecurse -fileset constrs_1 $xdc}
-foreach {fileset top} {sim_1 tb_board sim_card tb_card_path sim_display tb_display sim_conditioning tb_conditioning sim_camera tb_camera sim_vision tb_vision_diagnostics} {
+foreach {fileset top} {sim_1 tb_board sim_card tb_card_path sim_display tb_display sim_conditioning tb_conditioning sim_camera tb_camera sim_vision tb_vision_diagnostics sim_final tb_final_camera} {
     if {[llength [get_filesets -quiet $fileset]]==0} {create_fileset -simset $fileset}
     set src [file join $root final.srcs sim_1 new $top.sv]
     if {[llength [get_files -quiet -of_objects [get_filesets $fileset] $src]]==0} {
@@ -46,4 +46,4 @@ foreach name {ov7670_config camera_pipeline sccb_master} {
     }
     puts "Camera source ready: $name (used_in_synthesis=true)"
 }
-puts "Sources registered: top=usagi_board_top; camera/LCD constraints; 6 simulation filesets"
+puts "Sources registered: top=usagi_board_top; camera/LCD constraints; 7 simulation filesets"
