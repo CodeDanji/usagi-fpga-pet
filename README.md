@@ -1,6 +1,8 @@
 # 우사기 FPGA 카메라 프로젝트
 
-**[최종 카메라 BIT](board/final_camera/usagi_final_camera.bit)** · **[보드 조작 안내](docs/HANDOFF.md#최종-카메라판-조작)** · **[HTML 시뮬레이터](docs/usagi-fpga-simulator.html)**
+**[프로젝트 보고서 DOCX](docs/우사기_FPGA_프로젝트_보고서_초안.docx)** · **[보고서 Markdown](docs/우사기_FPGA_프로젝트_보고서_초안.md)** · **[HTML 보드 가이드](docs/usagi-fpga-guide.html)** · **[Vivado 검증 기록](docs/report-assets/VERIFICATION.md)**
+
+**[보드 조작 안내](docs/HANDOFF.md#최종-카메라판-조작)** · **[HTML 시뮬레이터](docs/usagi-fpga-simulator.html)** · **[이전 배포 BIT](board/final_camera/usagi_final_camera.bit)**
 
 실물 주클록은 B6, CLOCK SELECT F / 50 MHz다.
 

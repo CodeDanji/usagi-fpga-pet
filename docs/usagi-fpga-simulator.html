@@ -38,7 +38,7 @@ button,select{font:inherit;color:var(--text);background:#222d3e;border:1px solid
         <button type="button" class="dip" data-dip="5" aria-pressed="false">DIP5<small>컬러바</small></button>
       </div><p class="hint">DIP1이 켜지면 AR, 그 외 DIP3이 켜지면 게임입니다.</p></div>
       <div class="group"><h3>보드 버튼</h3><div class="buttons" id="keys">
-        <button type="button" data-key="A">A</button><button type="button" data-key="B">B</button><button type="button" data-key="C">C</button><button type="button" data-key="D" hidden>D</button><button type="button" data-key="E" hidden>E</button><button type="button" data-key="F" hidden>F</button><button type="button" data-key="BA">B + A</button><button type="button" data-key="H">H</button>
+        <button type="button" data-key="A">A</button><button type="button" data-key="B">B</button><button type="button" data-key="C">C</button><button type="button" data-key="D" hidden>D</button><button type="button" data-key="E" hidden>E</button><button type="button" data-key="F" hidden>F</button><button type="button" data-key="G" hidden>G</button><button type="button" data-key="BA">B + A</button><button type="button" data-key="H">H</button>
       </div><p class="hint" id="keyHint"></p></div>
       <div class="group">
         <div class="panel-head"><h3>카메라 입력</h3><button id="webcamToggle" type="button" aria-pressed="false">노트북 카메라 켜기</button></div>
@@ -147,7 +147,7 @@ function reset(){
   s={mode:0,hand:0,x:8,y:9,phase:0,pclk:12.5,awb:false,
     frame:0,observedFrame:0,player:0,opponent:0,reaction:0,reactionDirection:0,
     directionPrevious:0,
-    frozen:null,filter:0,image:null,shownFrame:0};
+    frozen:null,filter:0,parallelFilter:true,image:null,shownFrame:0};
   clearCamera();
   s.mode=selectedMode();
 }
@@ -167,6 +167,23 @@ function filtered(p,mode){
   if(mode===4)return [r,g-greenReduction(r,g,b),b];
   return [r,g,b];
 }
+function filterPhoto(){
+  if(!s.frozen)return;
+  if(s.filter===5){s.frozen.result=null;return}
+  const pixels=s.frozen.image,lanes=s.parallelFilter?2:1;
+  const rgba=new Uint8ClampedArray(pixels.length*4);
+  let cycles=0;
+  // Each batch represents one FPGA clock. JavaScript runs this model on one thread.
+  for(let first=0;first<pixels.length;first+=lanes){
+    for(let lane=0;lane<lanes && first+lane<pixels.length;lane++){
+      const i=first+lane;
+      rgba.set([...filtered(pixels[i],s.filter),255],i*4);
+    }
+    cycles++;
+  }
+  s.frozen.result={rgba,cycles};
+}
+function filterMode(){return s.parallelFilter?"병렬 ON · 2 픽셀/클록":"병렬 OFF · 1 픽셀/클록"}
 function greenReduction(r,g,b){return Math.max(0,g-((r+b)>>1))>>1}
 function greenReport(pixels){
   let changed=0,total=0;
@@ -595,6 +612,10 @@ function action(key){
     s.player=0;s.opponent=0;s.reaction=0;s.armed=false;s.missingHandFrame=false;
     s.anchor=null;s.lastAnchor=null;s.anchorStreak=0;s.frozen=null;s.filter=0;
     setEvent("배경 등록 시작 · 정상 프레임 8장 동안 사각형을 비워 두세요.");
+  }else if(s.mode===2 && key==="G"){
+    s.parallelFilter=!s.parallelFilter;
+    filterPhoto();
+    setEvent(filterMode());
   }else if(s.mode===2){
     const mode={A:1,B:2,C:3,D:4,E:5}[key];
     if(!mode)return;
@@ -606,6 +627,7 @@ function action(key){
     if(!s.frozen)s.frozen={image:s.image,patch:s.patch,anchor:s.anchor,phase:s.phase,frame:s.shownFrame};
     if(mode===4 && !s.frozen.greenStats)s.frozen.greenStats=greenReport(s.frozen.image);
     s.filter=mode;
+    filterPhoto();
     setEvent("프레임 "+s.frozen.frame+" · 우사기 자세 고정 · "+filters[mode]);
   }else if(camera.state!=="live" && s.mode===0 && (key==="BA" || (key==="A" && !useBars()))){
     if(key==="BA")s.pclk=s.pclk===12.5?6.25:12.5;
@@ -620,15 +642,13 @@ function label(txt,x,y,color="#efeee9",size=19){
   lcd.font="600 "+size+"px Segoe UI, Malgun Gothic, sans-serif";
   lcd.fillStyle=color;lcd.fillText(txt,x,y);
 }
-function drawCamera(raster,pixels,filter,x,y){
+function drawCamera(raster,pixels,x,y,rgba=null){
   if(!pixels)return;
-  if(raster.pixels!==pixels || raster.filter!==filter){
-    for(let i=0;i<pixels.length;i+=2){
-      raster.image.data.set([...filtered(pixels[i],filter),255],i*4);
-      raster.image.data.set([...filtered(pixels[i+1],filter),255],(i+1)*4);
-    }
+  if(raster.pixels!==pixels || raster.rgba!==rgba){
+    if(rgba)raster.image.data.set(rgba);
+    else for(let i=0;i<pixels.length;i++)raster.image.data.set([...unpack(pixels[i]),255],i*4);
     raster.context.putImageData(raster.image,0,0);
-    Object.assign(raster,{pixels,filter});
+    Object.assign(raster,{pixels,rgba});
   }
   lcd.drawImage(raster.canvas,x,y,240,320);
 }
@@ -650,7 +670,7 @@ function draw(){
   const sending=!!pixels;
   for(const x of [24,120,216])rect(x,20,80,24,sending?"#2d966b":"#596779");
   label("LIVE",40,37,"#fff",13);label("FRAME",135,37,"#fff",13);label("SENSOR",229,37,"#fff",13);
-  drawCamera(liveDisplay,pixels,0,64,ar?80:40);
+  drawCamera(liveDisplay,pixels,64,ar?80:40);
   if(!ar){
     lcd.strokeStyle="#58e4ed";lcd.lineWidth=2;lcd.strokeRect(120,136,128,128);
     if(!game && dip[2]){
@@ -691,7 +711,7 @@ function draw(){
       label("움직임 "+s.motionCount+" / 4800",80,426,"#a9c7db",17);
     }
   }else{
-    rect(312,64,178,280,"#101c2d");
+    rect(312,64,178,332,"#101c2d");
     rect(496,80,240,320,"#253348");
     label("실시간",64,72,"#9de6c6",15);
     label(photo?"촬영 · "+filters[s.filter]:"비교 사진",496,72,"#ffd078",15);
@@ -701,6 +721,8 @@ function draw(){
     label("D  초록 보정",325,274);
     label("E  무보정 원본",325,306);
     label("F  배경 등록",325,330,"#acbdce",14);
+    label("G  "+filterMode(),325,355,"#9de6c6",14);
+    if(photo)label(photo.result?photo.result.cycles.toLocaleString("ko-KR")+" 처리 클록":"필터 우회",325,378,"#ffd078",15);
     if(stage===1){
       lcd.lineWidth=1;
       for(let i=1;i<=6;i++){
@@ -711,7 +733,7 @@ function draw(){
     }
     if(s.ready)drawArUsagi(64,s.anchor,patch,phase);
     if(photo){
-      drawCamera(photoDisplay,photo.image,s.filter,496,80);
+      drawCamera(photoDisplay,photo.image,496,80,photo.result?.rgba);
       drawArUsagi(496,photo.anchor,photo.patch,photo.phase);
     }
   }
@@ -732,8 +754,8 @@ const stageAr=[
    "ar_surface.sv\nsmooth = 20 <= luma <= 224 && dx <= 12 && dy <= 12\nMIN_SMOOTH = 1440;  // 90% of 40×40"],
   ["배경 등록 → 전경 상단 또는 고른 표면","F로 배경을 등록합니다. 중앙 사각형의 전경 윤곽에서 위쪽에 안정적인 가로 구간이 있으면 우선 사용하고, 고른 표면 후보도 검사합니다.",
    "foreground_support / ar_surface.sv\nstable foreground top for 3 frames → first choice\nsmooth surface → fallback\nphase bits 3,4 → 표정 / 높이 / 좌우 움직임"],
-  ["실시간 영상과 필터 사진 나란히 비교","같은 사진에서 E 원본과 D 초록 보정을 번갈아 확인할 수 있습니다. FPGA는 인접한 RGB565 샘플 두 개를 병렬 계산한 뒤 우사기를 합성합니다.",
-   "camera_pipeline.sv / usagi_photo_filter\n2 RGB565 samples per cycle\nD: G -= max(0, G - (R+B)/2) >> 1\nE: RGB565 → RGB888"]
+  ["같은 촬영본의 병렬·순차 필터 비교","A~D로 사진을 만든 뒤 G를 누르면 같은 사진을 다른 처리 방식으로 다시 계산합니다. 색은 같고 계산 클록은 9,600회와 19,200회로 달라집니다. E로 원본을 볼 수 있습니다.",
+   "usagi_camera_display.sv / photo_comparison_buffer\nG ON:  2 RGB565 samples per clock →  9,600 clocks\nG OFF: 1 RGB565 sample  per clock → 19,200 clocks\nE: bypass"]
 ];
 function showStage(){
   const [title,description,code]=(s.mode===2?stageAr:stageCommon)[stage];
@@ -761,15 +783,15 @@ function redrawControls(){
     camera.state==="live"?"C 배경 등록 · H 초기화 · AWB/PCLK는 보드 전용":
       "C 배경 등록 · A AWB 게인 · B+A PCLK 전환 · H 초기화",
     "빈 화면에서 C를 누른 뒤 자동 재생 또는 카메라 8프레임을 입력하세요.",
-    "F 배경 등록 · A 따뜻한 색 · B 차가운 색 · C 흑백 · D 초록 보정 · E 무보정 원본"
+    "F 배경 등록 · A 따뜻한 색 · B 차가운 색 · C 흑백 · D 초록 보정 · E 무보정 원본 · G 병렬 전환"
   ][s.mode];
   for(const b of $("keys").querySelectorAll("button")){
     const key=b.dataset.key;
-    b.hidden=(key==="D" || key==="E" || key==="F") && s.mode!==2 || key==="BA" && s.mode!==0;
+    b.hidden=(key==="D" || key==="E" || key==="F" || key==="G") && s.mode!==2 || key==="BA" && s.mode!==0;
     b.disabled=(s.mode===0 && (key==="B" || (useBars() && (key==="A" || key==="C")))) ||
       (s.mode===0 && camera.state==="live" && (key==="A" || key==="BA")) ||
       (s.mode===1 && key!=="C" && key!=="H");
-    b.setAttribute("aria-pressed",s.mode===2 && key===["","A","B","C","D","E"][s.filter]);
+    b.setAttribute("aria-pressed",s.mode===2 && (key==="G"?s.parallelFilter:key===["","A","B","C","D","E"][s.filter]));
   }
   $("dips").querySelectorAll("[data-dip]").forEach(b=>b.setAttribute("aria-pressed",dip[b.dataset.dip]));
   $("hands").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.hand)===s.hand));
@@ -796,10 +818,12 @@ function report(){
   $("frame").textContent="FRAME "+String(s.frame).padStart(4,"0");
   const rows=s.mode===2?[
     ["발판 후보",s.candidate||"—"],["후보 연속 유지",s.surfaceStreak+" / 3 프레임"],
-    ["배경",s.ready?"등록 완료":s.registration>=0?s.registration+" / 8":"B+A 등록 대기"],
+    ["배경",s.ready?"등록 완료":s.registration>=0?s.registration+" / 8":"F 등록 대기"],
     ["실시간 배치",!s.ready?"—":s.anchor?"전경 상단":s.patch?"표면 "+s.patch:"탐색"],
     ["실시간 / 사진 프레임",s.shownFrame+" / "+(s.frozen?s.frozen.frame:"—")],
     ["필터 / 뱅크",filters[s.filter]+" / "+(s.frozen?"고정":"실시간")],
+    ["G 처리 방식",filterMode()],
+    ["필터 계산 클록",s.frozen?.result?s.frozen.result.cycles.toLocaleString("ko-KR"):s.filter===5?"우회":"—"],
     ...(s.filter===4 && s.frozen?[["보정 픽셀 / 평균 감소",s.frozen.greenStats]]:[])
   ]:[
     ["배경 입력",s.ready?"등록 완료":s.registration>=0?s.registration+" / 8 프레임":"등록 전"],
